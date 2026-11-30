@@ -23,6 +23,14 @@ DEFAULT_PARALOG_COMPENSATION_PATH = (
     / "gene_paralog"
     / "genes_with_brain_paralog_compensation.txt"
 )
+DEFAULT_PARALOG_COMPENSATION_DETAIL_PATH = (
+    BASE_DIR
+    / "annotation"
+    / "data_source"
+    / "gene"
+    / "gene_paralog"
+    / "genes_with_brain_paralog_compensation_detail.tsv"
+)
 DEFAULT_PLI_LOEUF_PATH = (
     BASE_DIR / "annotation" / "data_source" / "gene" / "gnomad_v4.1_mane_NM_pli_loeuf.tsv"
 )
@@ -31,7 +39,6 @@ ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("cis_trans_regulation", "顺式/反式调控修饰"),
     ("paralog_compensation", "旁系同源代偿机制"),
     ("intragenic_complementation", "基因内互补"),
-    ("translation_reinitiation", "翻译重启动"),
     ("splicing_rescue", "剪接救援评分"),
     ("pli_loeuf", "概率性单倍体不足评分（pLI / LOEUF）"),
     ("gene_epistasis", "基因间上位性修饰"),
@@ -133,6 +140,33 @@ def load_pli_loeuf_map(lookup_path_str: str) -> dict[str, tuple[float, float]]:
     return result
 
 
+@lru_cache(maxsize=1)
+def load_paralog_compensation_detail_map(lookup_path_str: str) -> dict[str, int]:
+    lookup_path = Path(lookup_path_str)
+    if not lookup_path.exists():
+        raise FileNotFoundError(f"Paralog compensation detail file not found: {lookup_path}")
+
+    df = pd.read_csv(lookup_path, sep="\t")
+    if "n_compensating_paralogs" not in df.columns:
+        raise ValueError(
+            f"Detail file must contain 'n_compensating_paralogs' column: {lookup_path}"
+        )
+
+    gene_column = df.columns[0]
+    result: dict[str, int] = {}
+    for _, row in df[[gene_column, "n_compensating_paralogs"]].dropna(subset=[gene_column]).iterrows():
+        gene_symbol = str(row[gene_column]).strip()
+        if not gene_symbol:
+            continue
+        n_val = row["n_compensating_paralogs"]
+        try:
+            n_int = int(n_val)
+        except Exception:
+            n_int = 0
+        result[gene_symbol] = n_int
+    return result
+
+
 class GeneAnnotation:
     def __init__(self, gene: Gene, **context: Any) -> None:
         self.gene = gene
@@ -144,17 +178,17 @@ class GeneAnnotation:
 
     def annotate_paralog_compensation(self) -> AnnotationResult | None:
         '''
-        查询 Ensembl BioMart 旁系同源树，判断是否存在序列相似度 > 50%且 GTEx 脑组织高表达(>=10)的同源基因.
+        查询 Ensembl BioMart 旁系同源树，输出补偿旁系同源基因数量（无则为0）。
         '''
-        lookup_path = Path(
+        detail_lookup_path = Path(
             self.context.get(
-                "paralog_compensation_lookup_path",
-                DEFAULT_PARALOG_COMPENSATION_PATH,
+                "paralog_compensation_detail_lookup_path",
+                DEFAULT_PARALOG_COMPENSATION_DETAIL_PATH,
             )
         )
-        gene_set = load_paralog_compensation_gene_set(str(lookup_path))
-        value = 1 if self.gene.gene_symbol in gene_set else 0
-        return AnnotationResult(name="paralog_compensation", value=value)
+        detail_map = load_paralog_compensation_detail_map(str(detail_lookup_path))
+        n = detail_map.get(self.gene.gene_symbol, 0)
+        return AnnotationResult(name="paralog_compensation", value=n)
 
     def annotate_intragenic_complementation(self) -> AnnotationResult | None:
         '''
@@ -169,9 +203,6 @@ class GeneAnnotation:
         gene_set = load_intragenic_complementation_gene_set(str(lookup_path))
         value = 1 if self.gene.gene_symbol in gene_set else 0
         return AnnotationResult(name="intragenic_complementation", value=value)
-
-    def annotate_translation_reinitiation(self) -> AnnotationResult | None:
-        return None
 
     def annotate_splicing_rescue(self) -> AnnotationResult | None:
         return None

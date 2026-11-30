@@ -24,6 +24,7 @@ ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("splice_site_disruption", "剪切位点破坏预测"),
     ("nmd_trigger_probability", "NMD 触发概率"),
     ("transcript_impact_ratio", "转录本影响比率与主要转录本覆盖"),
+    ("translation_reinitiation", "翻译重启动"),
 ]
 
 
@@ -110,6 +111,12 @@ class VariantAnnotation:
     def annotate_nmd_trigger_probability(self) -> AnnotationResult | None:
         '''
         计算变异位置是否满足 NMD 触发规则，以判断是否高概率触发无义介导的 mRNA 降解.
+        '''
+        return None
+
+    def annotate_translation_reinitiation(self) -> AnnotationResult | None:
+        '''
+        基于变异导致的早停/移码等情形，判断下游是否存在可行的替代起始位点（uORF/dORF）并评估其可能性。
         '''
         return None
 
