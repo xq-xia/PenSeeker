@@ -42,6 +42,7 @@ def parse_snv(var_str: str) -> dict:
     }
 
 
+
 @lru_cache(maxsize=512)
 def fetch_vep_transcript_cds_pos(chrom: str, start: int, end: int, ref: str, alt: str) -> List[dict]:
     """调用 Ensembl VEP region 接口获取变异映射的转录本及 CDS 位置（带简单缓存与重试）。"""
