@@ -1,0 +1,2 @@
+﻿variant_id,chrom,pos,ref,alt,gene_symbol,transcript_id,protein_change,protein_expression_impact,cold_hotspot_region,active_site_localization,functional_element_domain_overlap,protein_folding_ddg,grantham_distance,splice_site_disruption,nmd_trigger_probability,transcript_impact_ratio,translation_reinitiation
+,chr20,63413494,G,A,,,,,,,,,,,,,0

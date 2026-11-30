@@ -116,9 +116,43 @@ class VariantAnnotation:
 
     def annotate_translation_reinitiation(self) -> AnnotationResult | None:
         '''
-        基于变异导致的早停/移码等情形，判断下游是否存在可行的替代起始位点（uORF/dORF）并评估其可能性。
+        基于 Ensembl VEP/Sequence 接口，在变异位点下游同读码框扫描 ATG，评估是否存在强 Kozak 的翻译重启动位点。
+        输出：存在则 1，不存在则 0；字段缺失或外部服务/网络异常时返回 None。
         '''
-        return None
+        v = self.variant
+        if not (v.chrom and v.pos and v.ref and v.alt):
+            return None
+
+        # 允许通过 context 覆盖窗口大小
+        window_bp = int(self.context.get("translation_reinitiation_window_bp", 100))
+
+        try:
+            # 绝对导入，依赖于项目根目录在 sys.path 中
+            from KGPEN.annotation.translation_reinitiation import (
+                evaluate_translation_reinitiation,
+            )
+        except Exception:
+            # 回退：尝试将 BASE_DIR 加入 sys.path 后再导入
+            try:
+                import sys
+                from pathlib import Path as _P
+                sys.path.append(str(BASE_DIR.parent))
+                from KGPEN.annotation.translation_reinitiation import (
+                    evaluate_translation_reinitiation,
+                )
+            except Exception:
+                return None
+
+        try:
+            res = evaluate_translation_reinitiation(
+                v.chrom, v.pos, v.pos, v.ref, v.alt, window_bp=window_bp
+            )
+        except Exception:
+            # 外部服务或网络异常 — 返回 None
+            return None
+
+        strong = 1 if (res.get("has_inframe_atg_any") and res.get("has_strong_kozak_any")) else 0
+        return AnnotationResult(name="translation_reinitiation", value=strong)
 
     def annotate_transcript_impact_ratio(self) -> AnnotationResult | None:
         '''
