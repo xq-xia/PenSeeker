@@ -2,8 +2,10 @@ from pathlib import Path
 import pandas as pd
 
 # 1. 文件路径配置
-gene_list_path = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\annotation\data_source\gene\gene_list.xlsx")
-para_path = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\annotation\data_source\gene\gene_paralog\paralog_ensembl_gene.txt")
+KGPEN_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络\KGPEN")
+KGPEN_DIR = KGPEN_DIR_WIN if KGPEN_DIR_WIN.exists() else Path(__file__).resolve().parents[1] / "KGPEN"
+gene_list_path = KGPEN_DIR / "annotation" / "data_source" / "gene" / "gene_list.xlsx"
+para_path = KGPEN_DIR / "annotation" / "data_source" / "gene" / "gene_paralog" / "paralog_ensembl_gene.txt"
 out_dir = para_path.parent
 
 # 2. 相似度过滤参数配置

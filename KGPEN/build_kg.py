@@ -4,7 +4,8 @@ import networkx as nx
 import os
 
 # ================= 1. 路径与参数配置 =================
-DATA_DIR = Path(r"E:\外显率预测课题\基因背景网络")
+DATA_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络")
+DATA_DIR = DATA_DIR_WIN if DATA_DIR_WIN.exists() else Path(__file__).resolve().parents[1]
 ASD_GENE_FILE = DATA_DIR / "KGPEN" / "data" / "SFARI-Gene_genes_07-12-2026release_11-19-2026export.csv"         # ASD 基因集文件（Tab 分隔）
 KG_FILE = DATA_DIR / "KGRD" / "kg" / "kg.csv"                                                                   # KGRD 宽表路径（Tab 分隔）
 OUT_DIR = DATA_DIR / "KGPEN" / "data"                                                                           # 输出目录

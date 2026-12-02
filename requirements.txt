@@ -1,0 +1,13 @@
+# Core data science stack
+pandas
+numpy
+
+# Graph and visualization (used by visual_graph.py, build_kg.py)
+networkx
+matplotlib
+
+# HTTP for Ensembl REST (translation_reinitiation)
+requests
+
+# Excel IO for pandas read_excel/to_excel
+openpyxl

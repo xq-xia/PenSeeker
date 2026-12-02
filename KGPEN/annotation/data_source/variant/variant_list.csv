@@ -1,2 +1,3 @@
-chrom,pos,ref,alt
-chr20,63413494,G,A
+Chr,Start,End,Ref,Alt,Func.refGene,Gene.refGene,GeneDetail.refGene,ExonicFunc.refGene,AAChange.refGene
+chr20,63413494,63413494,G,A,exonic,KCNQ2,. ,synonymous SNV,KCNQ2:NM_004518:exon13:c.C1635T:p.A545A;KCNQ2:NM_172106:exon14:c.C1665T:p.A555A;KCNQ2:NM_172108:exon14:c.C1626T:p.A542A;KCNQ2:NM_172107:exon15:c.C1719T:p.A573A
+chr20,63413495,63413495,G,A,exonic,KCNQ2,. ,nonsynonymous SNV,KCNQ2:NM_004518:exon13:c.C1634T:p.A545V;KCNQ2:NM_172106:exon14:c.C1664T:p.A555V;KCNQ2:NM_172108:exon14:c.C1625T:p.A542V;KCNQ2:NM_172107:exon15:c.C1718T:p.A573V

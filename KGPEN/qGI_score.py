@@ -3,11 +3,13 @@ import numpy as np
 import pandas as pd
 
 # ================= 1. 路径与参数配置 =================
-QGI_FILE = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data\qGI_score.xlsx")
-L1_EDGES_FILE = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data\layer1_gene_bg\l1_gene_edges_2hop.tsv")
-L1_NODES_FILE = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data\layer1_gene_bg\l1_gene_nodes_2hop.tsv")
-OUT_FILE = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data\layer1_gene_bg\l1_gene_edges_2hop_with_qgi.tsv")
-CANDIDATE_EXTRA_FILE = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data\layer1_gene_bg\qgi_extra_edges_in_l1_nodes.tsv")
+DATA_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data")
+DATA_DIR = DATA_DIR_WIN if DATA_DIR_WIN.exists() else Path(__file__).resolve().parent / "data"
+QGI_FILE = DATA_DIR / "qGI_score.xlsx"
+L1_EDGES_FILE = DATA_DIR / "layer1_gene_bg" / "l1_gene_edges_2hop.tsv"
+L1_NODES_FILE = DATA_DIR / "layer1_gene_bg" / "l1_gene_nodes_2hop.tsv"
+OUT_FILE = DATA_DIR / "layer1_gene_bg" / "l1_gene_edges_2hop_with_qgi.tsv"
+CANDIDATE_EXTRA_FILE = DATA_DIR / "layer1_gene_bg" / "qgi_extra_edges_in_l1_nodes.tsv"
 
 ONLY_STANDARD_GI = True    # True: 仅保留 GI_standard 非空 (|qGI|>0.3, FDR<0.1) 的高置信记录
 ALPHA = 0.5                # qGI 强度对基础权重的调节系数（0 表示不调制）

@@ -2,7 +2,8 @@ from pathlib import Path
 import pandas as pd
 
 # 1. 路径配置（请把 gtex_path 改成你实际下载的文件名）
-base_dir = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\annotation\data_source\gene\gene_paralog")
+BASE_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\annotation\data_source\gene\gene_paralog")
+base_dir = BASE_DIR_WIN if BASE_DIR_WIN.exists() else Path(__file__).resolve().parents[1] / "KGPEN" / "annotation" / "data_source" / "gene" / "gene_paralog"
 para_pairs_path = base_dir / "gene_list_paralogs_sim50_both.tsv"
 gtex_path = base_dir / "GTEx_Analysis_2025-08-22_v11_RNASeQCv2.4.3_gene_median_tpm.gct"
 

@@ -4,7 +4,8 @@ import networkx as nx
 import matplotlib.pyplot as plt
 
 # ================= 1. 路径与参数 =================
-BASE_DIR = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data")
+BASE_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络\KGPEN\data")
+BASE_DIR = BASE_DIR_WIN if BASE_DIR_WIN.exists() else Path(__file__).resolve().parent / "data"
 L1_MERGED_FILE = BASE_DIR / "layer1_gene_bg" / "l1_merged_network_2hop.tsv"
 L2_EDGES_FILE = BASE_DIR / "layer2_pheno_disease" / "l2_gene_to_pheno_disease_edges.tsv"
 OUT_PNG = BASE_DIR / "vis_asd_local_subnetwork.png"

@@ -9,7 +9,8 @@ from typing import Any, Callable
 import pandas as pd
 
 
-BASE_DIR = Path(r"E:\外显率预测课题\基因背景网络\KGPEN")
+BASE_DIR_WIN = Path(r"E:\外显率预测课题\基因背景网络\KGPEN")
+BASE_DIR = BASE_DIR_WIN if BASE_DIR_WIN.exists() else Path(__file__).resolve().parent.parent
 DEFAULT_INPUT_PATH = BASE_DIR / "annotation" / "data_source" / "gene" / "gene_list.xlsx"
 DEFAULT_OUTPUT_PATH = BASE_DIR / "annotation" / "gene_annotation_results.xlsx"
 DEFAULT_INTRAGENIC_COMPLEMENTATION_PATH = (
