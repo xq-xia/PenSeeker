@@ -78,9 +78,108 @@ class VariantAnnotation:
 
     def annotate_cold_hotspot_region(self) -> AnnotationResult | None:
         '''
-        计算该变异物理位置是否落于 HCSeeker 计算的变异热点或冷点区域.
+        判断是否位于 HCSeeker 冷/热点：命中返回 1（hotspot）或 -1（coldspot），否则 0；数据缺失时返回 None。
         '''
-        return None
+        v = self.variant
+        gene = v.gene_symbol or (v.metadata.get("gene_refgene") if isinstance(v.metadata, dict) else None)
+        if not gene:
+            return AnnotationResult(name="cold_hotspot_region", value=0)
+
+        # 读取 hcseeker 表（类级缓存）
+        df = getattr(VariantAnnotation, "_hcseeker_df_cache", None)
+        if df is None:
+            path = BASE_DIR / "annotation" / "data_source" / "variant" / "hcseeker.csv"
+            loaded = None
+            # 先尝试按 CSV 读取
+            try:
+                tmp = pd.read_csv(path, dtype=str)
+                if tmp is not None and not tmp.empty:
+                    tmp = tmp.copy()
+                    tmp.columns = [str(c).strip().lower() for c in tmp.columns]
+                    if {"gene", "iso", "aa_start_pos", "aa_end_pos", "type"}.issubset(set(tmp.columns)):
+                        loaded = tmp
+            except Exception:
+                loaded = None
+            # 若失败，按 Excel 再试（文件可能是 xlsx 但误命名为 .csv）
+            if loaded is None:
+                try:
+                    tmp = pd.read_excel(path, dtype=str, engine="openpyxl")
+                    if tmp is not None and not tmp.empty:
+                        tmp = tmp.copy()
+                        tmp.columns = [str(c).strip().lower() for c in tmp.columns]
+                        if {"gene", "iso", "aa_start_pos", "aa_end_pos", "type"}.issubset(set(tmp.columns)):
+                            loaded = tmp
+                except Exception:
+                    loaded = None
+            if loaded is None:
+                return None
+            for c in ("gene", "iso", "type"):
+                if c in loaded.columns:
+                    loaded[c] = loaded[c].astype(str).str.strip()
+            VariantAnnotation._hcseeker_df_cache = loaded
+            df = loaded
+
+        # 基因筛选（不区分大小写）
+        gene_upper = str(gene).strip().upper()
+        df_gene = df[df["gene"].str.upper() == gene_upper]
+        if df_gene.empty:
+            return AnnotationResult(name="cold_hotspot_region", value=0)
+
+        # 解析 AAChange，提取 iso 与氨基酸位点
+        aachange_raw = (v.metadata.get("aachange_refgene") if isinstance(v.metadata, dict) else None) or v.protein_change
+        if not aachange_raw:
+            return AnnotationResult(name="cold_hotspot_region", value=0)
+
+        import re
+        entries: list[dict[str, int | str]] = []
+        for item in str(aachange_raw).split(";"):
+            s = item.strip()
+            if not s:
+                continue
+            # 提取转录本（忽略版本号）
+            iso = None
+            for token in s.split(":"):
+                t = token.strip()
+                if t.startswith(("NM_", "NR_", "ENST", "XM_", "XR_")):
+                    iso = t
+                    break
+            m = re.search(r"p\.[A-Za-z\*]{1,3}(\d+)[A-Za-z\*=]{0,3}", s)
+            pos = int(m.group(1)) if m else None
+            if iso and pos:
+                entries.append({"iso": iso, "iso_nover": iso.split(".")[0], "pos": pos})
+        if not entries:
+            return AnnotationResult(name="cold_hotspot_region", value=0)
+
+        # 为该基因的数据添加无版本号的 iso
+        df_gene = df_gene.assign(iso_nover=df_gene["iso"].astype(str).str.split(".").str[0])
+
+        def check_rows(rows: pd.DataFrame, pos_val: int) -> int:
+            start = pd.to_numeric(rows["aa_start_pos"], errors="coerce")
+            end = pd.to_numeric(rows["aa_end_pos"], errors="coerce")
+            mask = start.notna() & end.notna() & (pos_val >= start) & (pos_val <= end)
+            if not mask.any():
+                return 0
+            types = rows.loc[mask, "type"].astype(str).str.strip().str.lower()
+            if (types == "hotspot").any():
+                return 1
+            if (types == "coldspot").any():
+                return -1
+            return 0
+
+        # 1) 优先按转录本（去版本）精确匹配
+        for e in entries:
+            sub = df_gene[df_gene["iso_nover"] == e["iso_nover"]]
+            if not sub.empty:
+                val = check_rows(sub, int(e["pos"]))
+                if val != 0:
+                    return AnnotationResult(name="cold_hotspot_region", value=val)
+
+        # 2) 回退：取该基因第一个转录本（去版本）的位点，仅在该转录本的区间中匹配；若无该转录本记录再退回全基因
+        first = entries[0]
+        sub_first = df_gene[df_gene["iso_nover"] == first["iso_nover"]]
+        target_df = sub_first if not sub_first.empty else df_gene
+        val = check_rows(target_df, int(first["pos"]))
+        return AnnotationResult(name="cold_hotspot_region", value=val)
 
     def annotate_active_site_localization(self) -> AnnotationResult | None:
         '''

@@ -35,6 +35,9 @@ DEFAULT_PARALOG_COMPENSATION_DETAIL_PATH = (
 DEFAULT_PLI_LOEUF_PATH = (
     BASE_DIR / "annotation" / "data_source" / "gene" / "gnomad_v4.1_mane_NM_pli_loeuf.tsv"
 )
+DEFAULT_PROMOTER_METH_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "tss_cpg" / "promoter_meth_ENCFF256OFF.tsv"
+)
 
 ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("cis_trans_regulation", "顺式/反式调控修饰"),
@@ -42,9 +45,7 @@ ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("intragenic_complementation", "基因内互补"),
     ("splicing_rescue", "剪接救援评分"),
     ("pli_loeuf", "概率性单倍体不足评分（pLI / LOEUF）"),
-    ("gene_epistasis", "基因间上位性修饰"),
-    ("polygenic_risk_background", "多基因风险评分与背景负荷"),
-    ("promoter_methylation_imprinting", "启动子甲基化与基因印迹状态"),
+    ("promoter_methylation", "启动子甲基化"),
     ("histone_and_allele_specific_expression", "组蛋白修饰与单等位基因随机表达"),
     ("ncrna_and_3d_genome", "非编码 RNA 调控与 3D 基因组结构"),
 ]
@@ -167,6 +168,29 @@ def load_paralog_compensation_detail_map(lookup_path_str: str) -> dict[str, int]
         result[gene_symbol] = n_int
     return result
 
+@lru_cache(maxsize=1)
+def load_promoter_meth_map(lookup_path_str: str) -> dict[str, float]:
+    path = Path(lookup_path_str)
+    if not path.exists():
+        return {}
+    try:
+        df = pd.read_csv(
+            path,
+            sep="\t",
+            usecols=["gene_symbol", "meth_level"],
+        )
+    except Exception:
+        return {}
+    if df is None or df.empty:
+        return {}
+    # 规范 gene_symbol，数值统一转为 float，无法解析/NA 视为缺失
+    df = df.copy()
+    df["gene_symbol"] = df["gene_symbol"].astype(str).str.strip()
+    df["meth_level_num"] = pd.to_numeric(df["meth_level"], errors="coerce")
+    df = df.dropna(subset=["gene_symbol", "meth_level_num"])  # 过滤 NA/空/无法解析
+    # 构建映射
+    return dict(zip(df["gene_symbol"], df["meth_level_num"].astype(float)))
+
 
 class GeneAnnotation:
     def __init__(self, gene: Gene, **context: Any) -> None:
@@ -240,14 +264,28 @@ class GeneAnnotation:
             },
         )
 
-    def annotate_gene_epistasis(self) -> AnnotationResult | None:
-        return None
 
+        
     def annotate_polygenic_risk_background(self) -> AnnotationResult | None:
         return None
 
-    def annotate_promoter_methylation_imprinting(self) -> AnnotationResult | None:
-        return None
+    def annotate_promoter_methylation(self) -> AnnotationResult | None:
+        '''
+        启动子甲基化：读取 tss_cpg/promoter_meth_ENCFF256OFF.tsv，按 gene_symbol 精确匹配，
+        取 meth_level；若未匹配或值为 NA/空，则输出 0。
+        使用缓存映射避免重复读取文件。
+        '''
+        lookup_path = Path(
+            self.context.get(
+                "promoter_methylation_lookup_path",
+                DEFAULT_PROMOTER_METH_PATH,
+            )
+        )
+        meth_map = load_promoter_meth_map(str(lookup_path))
+        val = meth_map.get(str(self.gene.gene_symbol).strip())
+        if val is None:
+            return AnnotationResult(name="promoter_methylation", value=0)
+        return AnnotationResult(name="promoter_methylation", value=float(val))
 
     def annotate_histone_and_allele_specific_expression(self) -> AnnotationResult | None:
         return None
