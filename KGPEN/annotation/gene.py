@@ -38,6 +38,20 @@ DEFAULT_PLI_LOEUF_PATH = (
 DEFAULT_PROMOTER_METH_PATH = (
     BASE_DIR / "annotation" / "data_source" / "gene" / "tss_cpg" / "promoter_meth_ENCFF256OFF.tsv"
 )
+DEFAULT_ARMAE_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "gene_armae.csv"
+)
+
+# New data sources
+DEFAULT_GENE_EXPRESSION_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "gene_expression.txt"
+)
+DEFAULT_GENE_INTOLERANCE_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "Gene_intolerance.txt"
+)
+DEFAULT_DOSAGE_SENSITIVITY_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "Dosage_Sensitivity.txt"
+)
 
 ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("cis_trans_regulation", "顺式/反式调控修饰"),
@@ -46,12 +60,63 @@ ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("splicing_rescue", "剪接救援评分"),
     ("pli_loeuf", "概率性单倍体不足评分（pLI / LOEUF）"),
     ("promoter_methylation", "启动子甲基化"),
-    ("histone_and_allele_specific_expression", "组蛋白修饰与单等位基因随机表达"),
+    ("is_armae", "单等位基因随机表达"),
+    ("gene_expression", "基因表达"),
+    ("gene_intolerance", "基因不耐受性"),
+    ("dosage_sensitivity", "基因剂量敏感性"),
     ("ncrna_and_3d_genome", "非编码 RNA 调控与 3D 基因组结构"),
 ]
 
 EXTRA_RESULT_COLUMNS: dict[str, list[str]] = {
     "pli_loeuf": ["pli_loeuf_recorded", "pli_score", "loeuf_score"],
+    "gene_expression": [
+        "GTEx_MEAN_recorded",
+        "CENTRAL_NERVOUS_SYSTEM_MEAN_recorded",
+        "BrainSpan_MEAN_recorded",
+        "GTEx_MEAN",
+        "CENTRAL_NERVOUS_SYSTEM_MEAN",
+        "BrainSpan_MEAN",
+    ],
+    "gene_intolerance": [
+        "GDI_recorded",
+        "GDI_Phred_recorded",
+        "Domino_recorded",
+        "s_het_recorded",
+        "pLI_recorded",
+        "mis_z_recorded",
+        "RVIS_recorded",
+        "LoFtool_recorded",
+        "Aggarwala_Gene_Score_recorded",
+        "UNEECON_G_recorded",
+        "oe_mis_recorded",
+        "oe_syn_recorded",
+        "oe_lof_recorded",
+        "oe_lof_upper_recorded",
+        "GDI",
+        "GDI_Phred",
+        "Domino",
+        "s_het",
+        "pLI",
+        "mis_z",
+        "RVIS",
+        "LoFtool",
+        "Aggarwala_Gene_Score",
+        "UNEECON_G",
+        "oe_mis",
+        "oe_syn",
+        "oe_lof",
+        "oe_lof_upper",
+    ],
+    "dosage_sensitivity": [
+        "GHIS_recorded",
+        "Haploinsufficiency_Predictions_recorded",
+        "HI_Score_recorded",
+        "TS_Score_recorded",
+        "GHIS",
+        "Haploinsufficiency_Predictions",
+        "HI_Score",
+        "TS_Score",
+    ],
 }
 
 
@@ -99,6 +164,49 @@ def load_paralog_compensation_gene_set(lookup_path_str: str) -> set[str]:
 
 
 @lru_cache(maxsize=1)
+def load_paralog_compensation_detail_map(lookup_path_str: str) -> dict[str, int]:
+    p = Path(lookup_path_str)
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p, sep="\t", dtype=str)
+    except Exception:
+        return {}
+    if df is None or df.empty:
+        return {}
+
+    df = df.copy()
+    gene_col = "gene_symbol" if "gene_symbol" in df.columns else df.columns[0]
+    df[gene_col] = df[gene_col].astype(str).str.strip()
+
+    # Prefer an explicit numeric count column if present
+    count_cols = [c for c in [
+        "paralog_comp_count", "paralog_count", "n_paralog", "count", "n"
+    ] if c in df.columns]
+    if count_cols:
+        num = pd.to_numeric(df[count_cols[0]], errors="coerce").fillna(0).astype(int)
+        grouped = df.assign(_count=num).groupby(gene_col)["_count"].max()
+        return {str(k): int(v) for k, v in grouped.items()}
+
+    # Else, count unique paralog identifiers if available
+    paralog_col = None
+    for cand in ["paralog", "paralog_symbol", "paralog_gene", "child_gene", "homolog"]:
+        if cand in df.columns:
+            paralog_col = cand
+            break
+    if paralog_col is not None:
+        df[paralog_col] = df[paralog_col].astype(str).str.strip()
+        grouped = (
+            df[df[paralog_col] != ""].groupby(gene_col)[paralog_col].nunique(dropna=True)
+        )
+        return {str(k): int(v) for k, v in grouped.items()}
+
+    # Fallback: count rows per gene
+    grouped = df.groupby(gene_col).size()
+    return {str(k): int(v) for k, v in grouped.items()}
+
+
+@lru_cache(maxsize=1)
 def load_intragenic_complementation_gene_set(lookup_path_str: str) -> set[str]:
     lookup_path = Path(lookup_path_str)
     if not lookup_path.exists():
@@ -143,32 +251,6 @@ def load_pli_loeuf_map(lookup_path_str: str) -> dict[str, tuple[float, float]]:
 
 
 @lru_cache(maxsize=1)
-def load_paralog_compensation_detail_map(lookup_path_str: str) -> dict[str, int]:
-    lookup_path = Path(lookup_path_str)
-    if not lookup_path.exists():
-        raise FileNotFoundError(f"Paralog compensation detail file not found: {lookup_path}")
-
-    df = pd.read_csv(lookup_path, sep="\t")
-    if "n_compensating_paralogs" not in df.columns:
-        raise ValueError(
-            f"Detail file must contain 'n_compensating_paralogs' column: {lookup_path}"
-        )
-
-    gene_column = df.columns[0]
-    result: dict[str, int] = {}
-    for _, row in df[[gene_column, "n_compensating_paralogs"]].dropna(subset=[gene_column]).iterrows():
-        gene_symbol = str(row[gene_column]).strip()
-        if not gene_symbol:
-            continue
-        n_val = row["n_compensating_paralogs"]
-        try:
-            n_int = int(n_val)
-        except Exception:
-            n_int = 0
-        result[gene_symbol] = n_int
-    return result
-
-@lru_cache(maxsize=1)
 def load_promoter_meth_map(lookup_path_str: str) -> dict[str, float]:
     path = Path(lookup_path_str)
     if not path.exists():
@@ -183,13 +265,162 @@ def load_promoter_meth_map(lookup_path_str: str) -> dict[str, float]:
         return {}
     if df is None or df.empty:
         return {}
-    # 规范 gene_symbol，数值统一转为 float，无法解析/NA 视为缺失
     df = df.copy()
     df["gene_symbol"] = df["gene_symbol"].astype(str).str.strip()
     df["meth_level_num"] = pd.to_numeric(df["meth_level"], errors="coerce")
     df = df.dropna(subset=["gene_symbol", "meth_level_num"])  # 过滤 NA/空/无法解析
-    # 构建映射
     return dict(zip(df["gene_symbol"], df["meth_level_num"].astype(float)))
+
+@lru_cache(maxsize=1)
+def load_gene_expression_map(path_str: str) -> dict[str, tuple[float, float, float, int, int, int]]:
+    p = Path(path_str)
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p, sep="\t")
+    except Exception:
+        return {}
+    if df is None or df.empty or "Gene" not in df.columns:
+        return {}
+    # Ensure required columns exist; if missing, create as NA to coerce to 0 after
+    for col in [
+        "GTEx_MEAN",
+        "CENTRAL_NERVOUS_SYSTEM_MEAN",
+        "BrainSpan_MEAN",
+    ]:
+        if col not in df.columns:
+            df[col] = pd.NA
+    df = df[["Gene", "GTEx_MEAN", "CENTRAL_NERVOUS_SYSTEM_MEAN", "BrainSpan_MEAN"]].copy()
+    df["Gene"] = df["Gene"].astype(str).str.strip()
+    gtex = pd.to_numeric(df["GTEx_MEAN"], errors="coerce")
+    cns = pd.to_numeric(df["CENTRAL_NERVOUS_SYSTEM_MEAN"], errors="coerce")
+    bs = pd.to_numeric(df["BrainSpan_MEAN"], errors="coerce")
+    rec_gtex = gtex.notna().astype(int)
+    rec_cns = cns.notna().astype(int)
+    rec_bs = bs.notna().astype(int)
+    gtex = gtex.fillna(0.0).astype(float)
+    cns = cns.fillna(0.0).astype(float)
+    bs = bs.fillna(0.0).astype(float)
+    out: dict[str, tuple[float, float, float, int, int, int]] = {}
+    for gene, v1, v2, v3, r1, r2, r3 in zip(df["Gene"], gtex, cns, bs, rec_gtex, rec_cns, rec_bs):
+        out[gene] = (float(v1), float(v2), float(v3), int(r1), int(r2), int(r3))
+    return out
+
+@lru_cache(maxsize=1)
+def load_gene_intolerance_map(path_str: str) -> dict[str, tuple]:
+    p = Path(path_str)
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p, sep="\t")
+    except Exception:
+        return {}
+    if df is None or df.empty or "Gene" not in df.columns:
+        return {}
+    # Canonicalize column names to match outputs
+    rename_map = {
+        "GDI-Phred": "GDI_Phred",
+    }
+    df = df.rename(columns=rename_map)
+    expected = [
+        "GDI",
+        "GDI_Phred",
+        "Domino",
+        "s_het",
+        "pLI",
+        "mis_z",
+        "RVIS",
+        "LoFtool",
+        "Aggarwala_Gene_Score",
+        "UNEECON-G",
+        "oe_mis",
+        "oe_syn",
+        "oe_lof",
+        "oe_lof_upper",
+    ]
+    for col in expected:
+        if col not in df.columns:
+            df[col] = pd.NA
+    keep = ["Gene"] + expected
+    df = df[keep].copy()
+    df["Gene"] = df["Gene"].astype(str).str.strip()
+
+    # to_numeric for all metrics
+    numeric_cols = expected
+    num_df = df[numeric_cols].apply(pd.to_numeric, errors="coerce")
+    recorded = num_df.notna().astype(int)
+    num_df = num_df.fillna(0.0).astype(float)
+
+    out: dict[str, tuple] = {}
+    for i, row in df.iterrows():
+        gene = row["Gene"]
+        vals = [float(num_df.at[i, c]) for c in numeric_cols]
+        recs = [int(recorded.at[i, c]) for c in numeric_cols]
+        out[gene] = tuple(vals + recs)
+    return out
+
+@lru_cache(maxsize=1)
+def load_dosage_sensitivity_map(path_str: str) -> dict[str, tuple]:
+    p = Path(path_str)
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p, sep="\t")
+    except Exception:
+        return {}
+    if df is None or df.empty or "Gene" not in df.columns:
+        return {}
+    rename_map = {
+        "Haploinsufficiency Predictions": "Haploinsufficiency_Predictions",
+    }
+    df = df.rename(columns=rename_map)
+    expected = [
+        "GHIS",
+        "Haploinsufficiency_Predictions",
+        "HI Score",
+        "TS Score",
+    ]
+    # Normalize space-containing names for outputs
+    output_names = [
+        "GHIS",
+        "Haploinsufficiency_Predictions",
+        "HI_Score",
+        "TS_Score",
+    ]
+    for col in expected:
+        if col not in df.columns:
+            df[col] = pd.NA
+    keep = ["Gene"] + expected
+    df = df[keep].copy()
+    df["Gene"] = df["Gene"].astype(str).str.strip()
+
+    num_df = df[expected].apply(pd.to_numeric, errors="coerce")
+    recorded = num_df.notna().astype(int)
+    num_df = num_df.fillna(0.0).astype(float)
+
+    out: dict[str, tuple] = {}
+    for i, row in df.iterrows():
+        gene = row["Gene"]
+        vals = [float(num_df.at[i, c]) for c in expected]
+        recs = [int(recorded.at[i, c]) for c in expected]
+        out[gene] = tuple(vals + recs)
+    return out
+@lru_cache(maxsize=1)
+def load_armae_gene_set(lookup_path_str: str) -> set[str]:
+    p = Path(lookup_path_str)
+    if not p.exists():
+        return set()
+    try:
+        df = pd.read_csv(p, dtype=str)
+    except Exception:
+        return set()
+    if df is None or df.empty:
+        return set()
+    # 兼容列名：优先 gene_symbol，否则第一列
+    cols = [c for c in df.columns]
+    col = "gene_symbol" if "gene_symbol" in df.columns else cols[0]
+    series = df[col].dropna().astype(str).str.strip()
+    return set(series[series != ""].tolist())
 
 
 class GeneAnnotation:
@@ -230,6 +461,9 @@ class GeneAnnotation:
         return AnnotationResult(name="intragenic_complementation", value=value)
 
     def annotate_splicing_rescue(self) -> AnnotationResult | None:
+        return None
+
+    def annotate_ncrna_and_3d_genome(self) -> AnnotationResult | None:
         return None
 
     def annotate_pli_loeuf(self) -> AnnotationResult | None:
@@ -287,11 +521,94 @@ class GeneAnnotation:
             return AnnotationResult(name="promoter_methylation", value=0)
         return AnnotationResult(name="promoter_methylation", value=float(val))
 
-    def annotate_histone_and_allele_specific_expression(self) -> AnnotationResult | None:
-        return None
+    def annotate_is_armae(self) -> AnnotationResult | None:
+        '''
+        单等位基因随机表达：若当前基因出现在 gene_armae.csv 中则返回 1，否则 0。
+        走缓存的集合查找以避免重复 IO。
+        '''
+        lookup_path = Path(self.context.get("armae_lookup_path", DEFAULT_ARMAE_PATH))
+        s = load_armae_gene_set(str(lookup_path))
+        val = 1 if str(self.gene.gene_symbol).strip() in s else 0
+        return AnnotationResult(name="is_armae", value=val)
 
-    def annotate_ncrna_and_3d_genome(self) -> AnnotationResult | None:
-        return None
+    def annotate_gene_expression(self) -> AnnotationResult | None:
+        '''
+        基因表达：读取 gene_expression.txt，按 Gene 精确匹配。
+        输出 6 个字段：3 个 *_recorded 标志 + 3 个均值分数；未匹配则全 0。
+        '''
+        lookup_path = Path(self.context.get("gene_expression_lookup_path", DEFAULT_GENE_EXPRESSION_PATH))
+        m = load_gene_expression_map(str(lookup_path))
+        vals = m.get(str(self.gene.gene_symbol).strip())
+        if not vals:
+            return AnnotationResult(
+                name="gene_expression",
+                value={
+                    "GTEx_MEAN_recorded": 0,
+                    "CENTRAL_NERVOUS_SYSTEM_MEAN_recorded": 0,
+                    "BrainSpan_MEAN_recorded": 0,
+                    "GTEx_MEAN": 0.0,
+                    "CENTRAL_NERVOUS_SYSTEM_MEAN": 0.0,
+                    "BrainSpan_MEAN": 0.0,
+                },
+            )
+        GTEx_MEAN, CNS_MEAN, BS_MEAN, r1, r2, r3 = vals
+        return AnnotationResult(
+            name="gene_expression",
+            value={
+                "GTEx_MEAN_recorded": int(r1),
+                "CENTRAL_NERVOUS_SYSTEM_MEAN_recorded": int(r2),
+                "BrainSpan_MEAN_recorded": int(r3),
+                "GTEx_MEAN": float(GTEx_MEAN),
+                "CENTRAL_NERVOUS_SYSTEM_MEAN": float(CNS_MEAN),
+                "BrainSpan_MEAN": float(BS_MEAN),
+            },
+        )
+
+    def annotate_gene_intolerance(self) -> AnnotationResult | None:
+        '''
+        基因不耐受性：读取 Gene_intolerance.txt，按 Gene 精确匹配，
+        输出所有数值列及对应 *_recorded 标志；未匹配则全 0。
+        '''
+        lookup_path = Path(self.context.get("gene_intolerance_lookup_path", DEFAULT_GENE_INTOLERANCE_PATH))
+        m = load_gene_intolerance_map(str(lookup_path))
+        vals = m.get(str(self.gene.gene_symbol).strip())
+        keys_vals = [
+            "GDI","GDI_Phred","Domino","s_het","pLI","mis_z","RVIS","LoFtool",
+            "Aggarwala_Gene_Score","UNEECON_G","oe_mis","oe_syn","oe_lof","oe_lof_upper",
+        ]
+        keys_rec = [k + "_recorded" for k in keys_vals]
+        if not vals:
+            zero_map = {k: 0.0 for k in keys_vals}
+            zero_map.update({k: 0 for k in keys_rec})
+            return AnnotationResult(name="gene_intolerance", value=zero_map)
+        # vals = [values..., recorded_flags...]
+        n = len(keys_vals)
+        values = vals[:n]
+        recs = vals[n:]
+        out_map = {k: float(v) for k, v in zip(keys_vals, values)}
+        out_map.update({k: int(v) for k, v in zip(keys_rec, recs)})
+        return AnnotationResult(name="gene_intolerance", value=out_map)
+
+    def annotate_dosage_sensitivity(self) -> AnnotationResult | None:
+        '''
+        基因剂量敏感性：读取 Dosage_Sensitivity.txt，按 Gene 精确匹配，
+        输出 GHIS/Haploinsufficiency_Predictions/HI_Score/TS_Score 及对应 *_recorded；未匹配则全 0。
+        '''
+        lookup_path = Path(self.context.get("dosage_sensitivity_lookup_path", DEFAULT_DOSAGE_SENSITIVITY_PATH))
+        m = load_dosage_sensitivity_map(str(lookup_path))
+        vals = m.get(str(self.gene.gene_symbol).strip())
+        keys_vals = ["GHIS","Haploinsufficiency_Predictions","HI_Score","TS_Score"]
+        keys_rec = [k + "_recorded" for k in keys_vals]
+        if not vals:
+            zero_map = {k: 0.0 for k in keys_vals}
+            zero_map.update({k: 0 for k in keys_rec})
+            return AnnotationResult(name="dosage_sensitivity", value=zero_map)
+        n = len(keys_vals)
+        values = vals[:n]
+        recs = vals[n:]
+        out_map = {k: float(v) for k, v in zip(keys_vals, values)}
+        out_map.update({k: int(v) for k, v in zip(keys_rec, recs)})
+        return AnnotationResult(name="dosage_sensitivity", value=out_map)
 
     def annotate_all(self) -> dict[str, Any]:
         methods: dict[str, Callable[[], AnnotationResult | None]] = {
