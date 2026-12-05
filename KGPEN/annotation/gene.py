@@ -38,6 +38,9 @@ DEFAULT_PLI_LOEUF_PATH = (
 DEFAULT_PROMOTER_METH_PATH = (
     BASE_DIR / "annotation" / "data_source" / "gene" / "tss_cpg" / "promoter_meth_ENCFF256OFF.tsv"
 )
+DEFAULT_NCRNA_FEATURES_PATH = (
+    BASE_DIR / "annotation" / "data_source" / "gene" / "gene_ncrna_features.csv"
+)
 DEFAULT_ARMAE_PATH = (
     BASE_DIR / "annotation" / "data_source" / "gene" / "gene_armae.csv"
 )
@@ -64,7 +67,7 @@ ANNOTATION_COLUMNS: list[tuple[str, str]] = [
     ("gene_expression", "基因表达"),
     ("gene_intolerance", "基因不耐受性"),
     ("dosage_sensitivity", "基因剂量敏感性"),
-    ("ncrna_and_3d_genome", "非编码 RNA 调控与 3D 基因组结构"),
+    ("ncrna_regulation", "非编码 RNA 调控"),
 ]
 
 EXTRA_RESULT_COLUMNS: dict[str, list[str]] = {
@@ -106,6 +109,10 @@ EXTRA_RESULT_COLUMNS: dict[str, list[str]] = {
         "oe_syn",
         "oe_lof",
         "oe_lof_upper",
+    ],
+    "ncrna_regulation": [
+        "mirna_target_count",
+        "mirna_max_strength",
     ],
     "dosage_sensitivity": [
         "GHIS_recorded",
@@ -422,6 +429,30 @@ def load_armae_gene_set(lookup_path_str: str) -> set[str]:
     series = df[col].dropna().astype(str).str.strip()
     return set(series[series != ""].tolist())
 
+@lru_cache(maxsize=1)
+def load_ncrna_features_map(path_str: str) -> dict[str, tuple[float, float]]:
+    p = Path(path_str)
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p, dtype=str)
+    except Exception:
+        return {}
+    if df is None or df.empty:
+        return {}
+    gene_col = "gene" if "gene" in df.columns else df.columns[0]
+    df[gene_col] = df[gene_col].astype(str).str.strip()
+    # 确保数值列存在
+    for c in ["mirna_target_count", "mirna_max_strength"]:
+        if c not in df.columns:
+            df[c] = pd.NA
+    num_mtc = pd.to_numeric(df["mirna_target_count"], errors="coerce").fillna(0.0).astype(float)
+    num_mms = pd.to_numeric(df["mirna_max_strength"], errors="coerce").fillna(0.0).astype(float)
+    df = df.assign(_mtc=num_mtc, _mms=num_mms)
+    # 多行聚合：取最大值（更保守）
+    grouped = df.groupby(gene_col).agg({"_mtc": "max", "_mms": "max"})
+    return {str(g): (float(r["_mtc"]), float(r["_mms"])) for g, r in grouped.iterrows()}
+
 
 class GeneAnnotation:
     def __init__(self, gene: Gene, **context: Any) -> None:
@@ -463,8 +494,30 @@ class GeneAnnotation:
     def annotate_splicing_rescue(self) -> AnnotationResult | None:
         return None
 
-    def annotate_ncrna_and_3d_genome(self) -> AnnotationResult | None:
-        return None
+    def annotate_ncrna_regulation(self) -> AnnotationResult | None:
+        '''
+        非编码 RNA 调控：读取 gene_ncrna_features.csv，按 gene 精确匹配，
+        返回 mirna_target_count 与 mirna_max_strength 两个数值，未匹配则均为 0。
+        '''
+        lookup_path = Path(self.context.get("ncrna_features_lookup_path", DEFAULT_NCRNA_FEATURES_PATH))
+        m = load_ncrna_features_map(str(lookup_path))
+        vals = m.get(str(self.gene.gene_symbol).strip())
+        if not vals:
+            return AnnotationResult(
+                name="ncrna_regulation",
+                value={
+                    "mirna_target_count": 0.0,
+                    "mirna_max_strength": 0.0,
+                },
+            )
+        mtc_val, mms_val = vals
+        return AnnotationResult(
+            name="ncrna_regulation",
+            value={
+                "mirna_target_count": float(mtc_val),
+                "mirna_max_strength": float(mms_val),
+            },
+        )
 
     def annotate_pli_loeuf(self) -> AnnotationResult | None:
         '''

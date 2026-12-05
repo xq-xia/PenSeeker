@@ -2,3 +2,10 @@
 KGRD/
 
 tmp_code/paralog_ensembl_gene.txt
+# Ignore generated outputs and large data
+*.xlsx
+*.bigBed
+*.gtf.gz
+*.tsv.gz
+KGPEN/annotation/data_source/variant/transcript_impact_ratio_data/
+KGPEN/annotation/data_source/gene/tss_cpg/
